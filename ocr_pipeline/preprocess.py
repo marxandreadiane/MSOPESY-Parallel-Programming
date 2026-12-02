@@ -1,5 +1,6 @@
 """Image loading and preprocessing."""
 
+from io import BytesIO
 from pathlib import Path
 
 from PIL import Image, ImageFilter, ImageOps
@@ -13,6 +14,13 @@ CROP_PAD = 10
 def load_image(path: str | Path) -> Image.Image:
     """Open an image and detach it from the file."""
     with Image.open(path) as image:
+        return image.copy()
+
+
+def load_image_bytes(data: bytes) -> Image.Image:
+    """Open an image from the raw bytes of a file (used by distributed workers)."""
+    # BytesIO wraps the bytes so Pillow can read them as if they were a file.
+    with Image.open(BytesIO(data)) as image:
         return image.copy()
 
 

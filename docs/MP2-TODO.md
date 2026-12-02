@@ -7,7 +7,7 @@ Spec: [CSC611M-MP2-Distributed-OCR-Pipeline.pdf](CSC611M-MP2-Distributed-OCR-Pip
 | File | Purpose |
 | --- | --- |
 | `distributed/config.py` | load `master_config.txt` and `worker_config.txt` |
-| `distributed/protocol.py` | framed messages over TCP (or Pyro?) |
+| `distributed/protocol.py` | shared Pyro5 names: object ID, URI builder, image bytes encoding |
 | `distributed/task_tracker.py` | pending / in progress / completed, reassignment on failure |
 | `distributed/master.py` | image queue server, result collection, CSV writer, shutdown |
 | `distributed/worker.py` | N worker processes per node: fetch, preprocess, OCR, send result |
