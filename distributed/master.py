@@ -112,5 +112,5 @@ def run_master(
     elapsed = tracker.finished_at - tracker.started_at
     print(f"[master] images reassigned after a worker failure: {tracker.reassigned}")
     if image_queue.active_workers():
-        print(f"[master] stopped without a goodbye from {image_queue.active_workers()} worker(s)")
+        print(f"[master] {image_queue.active_workers()} worker(s) did not unregistered")
     return elapsed
