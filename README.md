@@ -1,7 +1,3 @@
-# Things to add / not sure abt
-- secs ng timeout, grace period, waiting time etc
-- benchmarking for more than 2 nodes
-
 # Parallel OCR Pipeline
 
 **Authors: Aguarin, T. A. & Cabato, M. D.**
