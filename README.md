@@ -30,7 +30,7 @@ Nodes talk only through [Pyro5](https://pyro5.readthedocs.io/) remote calls rath
 2. Each worker node starts `n_workers` processes. Each process opens its own Pyro5 proxy to the master and calls `register`.
 3. A worker process calls `get_task`. The master moves one image to *in progress* (with a 3 s timeout) and returns its file bytes.
 4. The worker decodes the bytes, preprocesses, runs Tesseract, times it, and calls `submit_result`. The master marks the image *done* and writes one CSV row.
-5. When every image is done, `get_task` answers **stop**. Workers call `unregister` and exit, and the master closes once all have said goodbye.
+5. When every image is done, `get_task` answers **stop**. Workers call `unregister` and exit, and the master closes once all have unregistered.
 
 ### Fault tolerance
 
