@@ -1,165 +1,205 @@
-# Parallel OCR Pipeline
+# Distributed OCR Pipeline
 
 **Authors: Aguarin, T. A. & Cabato, M. D.**
 
-This is a Python OCR pipeline that reads images from the provided dataset, preprocesses each image, extracts the text with Tesseract, and writes a CSV file.
+CSC611M Machine Project 2. The OCR pipeline from Machine Project 1 extended into a distributed system wherein one **master node** hands out images over the network, and two or more **worker nodes** preprocess them, run Tesseract, and send the text back. The master writes every result to one CSV.
 
-## What it does
+Nodes talk only through [Pyro5](https://pyro5.readthedocs.io/) remote calls rather than shared memory or storage.
 
-1. Reads `config.txt`.
-2. Finds all images in the image folder.
-3. Preprocesses each image.
-4. Extracts the text with Tesseract.
-5. Postprocesses the result.
-6. Writes the final results to `outputs/ocr_results.csv`.
+## How it works
+
+```text
+                     MASTER (server0)
+   ┌───────────────────────────────────────────────┐
+   │ list images → TaskTracker → collect → CSV     │
+   │               pending / in progress / done    │
+   └──────▲──────────────┬───────────────▲─────────┘
+   result │        image │ image         │ result
+   ┌──────┴───────┐      │       ┌───────┴──────┐
+   │ WORKER node  │◄─────┘──────►│ WORKER node  │
+   │ n_workers    │              │ n_workers    │
+   │ processes    │              │ processes    │
+   └──────────────┘              └──────────────┘
+```
+
+1. The master lists the images, marks them all *pending*, and publishes an `ImageQueue` object on its port.
+2. Each worker node starts `n_workers` processes. Each process opens its own Pyro5 proxy to the master and calls `register`.
+3. A worker process calls `get_task`. The master moves one image to *in progress* (with a 3 s timeout) and returns its file bytes.
+4. The worker decodes the bytes, preprocesses, runs Tesseract, times it, and calls `submit_result`. The master marks the image *done* and writes one CSV row.
+5. When every image is done, `get_task` answers **stop**. Workers call `unregister` and exit, and the master closes once all have said goodbye.
+
+### Fault tolerance
+
+- An image handed out must come back within `TIMEOUT_SECONDS` (3 s, about 20× our slowest image). If its worker crashed, disconnected or froze, the image goes back to the front of the pending queue on the next request and is given to another worker.
+- A late result for an image that is already done is ignored, so each image appears once in the CSV.
+- When nothing is pending but images are still in progress, workers get **wait** and ask again after `RETRY_WAIT_S` (0.3 s), so they are still around to pick up reassigned images.
+- Workers find out the run is over by asking, so the master returns "stop" to each worker's next get_task. Each worker then calls unregister and exits. The master shuts down once every worker has unregistered, or after SHUTDOWN_GRACE_S (3 s) if a worker died and never will.
+
+### Synchronization on the master
+
+Pyro5 runs each worker's calls in its own thread on the master. Three locks protect the shared state:
+
+| Lock | Protects |
+| --- | --- |
+| `TaskTracker._lock` | pending / in-progress / done, the timeouts, the run timer |
+| `ImageQueue._write_lock` | the CSV writer and its sequential ids |
+| `ImageQueue._workers_lock` | the set of registered workers |
+
+
+## Project layout
+
+| Path | Purpose |
+| --- | --- |
+| `master.py` | entry point for the master node |
+| `worker.py` | entry point for a worker node |
+| `master_config.txt` | `image_dir`, `port` |
+| `worker_config.txt` | `master_host`, `master_port`, `n_workers` |
+| `distributed/config.py` | loads both config files |
+| `distributed/protocol.py` | shared Pyro5 object id, URI builder, reply statuses, bytes helper |
+| `distributed/task_tracker.py` | pending / in progress / done, timeouts, exactly-once |
+| `distributed/master.py` | `ImageQueue` remote object, Pyro5 daemon, shutdown |
+| `distributed/worker.py` | worker processes: fetch, OCR, submit |
+| `ocr_pipeline/` | image listing, preprocessing, Tesseract, CSV writer, accuracy (MP1) |
+| `scripts/prepare_dataset.py` | extracts `data/raw/dataset.zip` into `data/images` |
+| `main.py`, `config.txt` | MP1 single-machine version |
 
 ## Requirements
 
 - Python 3.10 or newer
-- Tesseract OCR
-- Pillow
-- pytesseract
+- Tesseract OCR (`apt install tesseract-ocr` on Ubuntu, `winget install UB-Mannheim.TesseractOCR` on Windows)
+- Python packages in `requirements.txt`: Pillow, pytesseract, Pyro5
 
-## Install Tesseract
-
-Install Tesseract for Windows:
-
-```powershell
-winget install UB-Mannheim.TesseractOCR
-```
-
-The program finds Tesseract automatically, checking in order:
-
-1. the `TESSERACT_CMD` environment variable (full path to `tesseract.exe`)
-2. your `PATH`
-3. `C:\Program Files\Tesseract-OCR\tesseract.exe`
-
-If you installed it somewhere else, set `TESSERACT_CMD`:
-
-```powershell
-$env:TESSERACT_CMD = "D:\Tools\Tesseract-OCR\tesseract.exe"
-```
-
-## Install Python packages
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-```
-
-## Prepare the images
-
-```powershell
-python scripts/prepare_dataset.py
-```
-
-This extracts the images and the ground truth (`labels.txt`) into `data/images`.
+The bundled model `models/tessdata/eng.traineddata` is used automatically if present.
 
 ## Configuration
 
-`config.txt` must contain exactly two lines:
+`master_config.txt` (master only):
 
 ```ini
 image_dir=data/images
+port=5000
+```
+
+`worker_config.txt` (each worker node):
+
+```ini
+master_host=10.20.201.45
+master_port=5000
 n_workers=2
 ```
 
-- `image_dir` is the image folder.
-- `n_workers` is the number of worker processes.
+- `master_host` is the master's address as seen from the workers. 
+- `master_port` must match the master's `port`.
+- `n_workers` is the number of worker processes on that node.
+
+## Deploying to the nodes
+
+Our cluster is three Ubuntu 24.04 containers (2 vCPU, 4 GB RAM each) on the DLSU CCS cloud:
+
+| Node | Container | Internal IP |
+| --- | --- | --- |
+| master | `csc611m-04-server0` | 10.20.201.45 |
+| worker | `csc611m-04-server1` | 10.20.201.46 |
+| worker | `csc611m-04-server2` | 10.20.201.47 |
+
+On **every** node:
+
+```bash
+cd ~
+git clone -b distributed-ocr https://github.com/marxandreadiane/MSOPESY-Parallel-Programming.git ocr-pyro
+cd ocr-pyro
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+On the **master** only, extract the images:
+
+```bash
+.venv/bin/python scripts/prepare_dataset.py
+ls data/images | wc -l        # 101 (100 images + labels.txt)
+```
+
+On each **worker**, remove the dataset so only the master has the images, and check the config:
+
+```bash
+rm -rf data
+cat worker_config.txt         # master_host=10.20.201.45
+```
 
 ## Run
+
+Start the master first, then the workers:
+
+```bash
+# master node
+cd ~/ocr-pyro && .venv/bin/python master.py
+
+# each worker node
+cd ~/ocr-pyro && .venv/bin/python worker.py
+```
+
+Master output:
+
+```text
+=== Distributed OCR: master ===
+master listening on port 5000 with 100 images
+[master] worker joined: csc611m-04-server1-1/pid1234
+...
+[master] all images done
+[master] images reassigned after a worker failure: 0
+all images done in ... s
+output: .../outputs/ocr_results.csv
+```
+
+The reported time runs from the first image handed out to the last image completed. It does not include waiting for workers to start or the shutdown wait.
+
+To copy the results to another computer:
+
+```powershell
+scp <master>:/root/ocr-pyro/outputs/ocr_results.csv outputs\ocr_results_cluster.csv
+```
+
+## Output
+
+`outputs/ocr_results.csv` has one row per image:
+
+| Column | Meaning |
+| --- | --- |
+| `id` | sequential number, assigned by the master |
+| `filename` | image name |
+| `text` | recognized text |
+| `processing_ms` | time on the worker node for that image (decode + preprocess + OCR), in milliseconds |
+
+## Results
+
+| Run | Rows | Duplicates | Char accuracy |
+| --- | --- | --- | --- |
+| Cluster, 2 worker nodes × 2 processes | 100 | 0 | 96.8% |
+| Cluster, server2 stopped mid-run (2 images reassigned) | 100 | 0 | 96.8% |
+
+Accuracy is `1 - edit distance / label characters` against `labels.txt`. The project requires at least 50%.
+
+Check a CSV's accuracy:
+
+```powershell
+python -c "from ocr_pipeline.accuracy import load_labels, score, format_accuracy; print(format_accuracy(score('outputs/ocr_results.csv', load_labels('data/images/labels.txt'))))"
+```
+
+## Benchmarks
+
+Speedup and efficiency with 1 and 2 worker nodes, same `n_workers` on every node:
+
+- speedup `S = T1 / Tn`
+- efficiency `E = S / n`
+
+*Benchmark results are not recorded yet.*
+
+## Single-machine version (MP1)
+
+The original parallel pipeline still runs on one computer:
 
 ```powershell
 python main.py
 ```
 
-Example output:
-
-```text
-=== Parallel OCR Pipeline ===
-config:    config.txt
-images:    ...\data\images
-workers:   2
-output:    ...\outputs\ocr_results.csv
-
-pipeline started
-[10/100] images written
-...
-[100/100] images written
-pipeline finished
-
-images:      100
-processed:   100
-failed:      0
-total time:  7.134 s
-throughput:  14.02 images/s
-avg worker:  137.3 ms/image
-output:      ...\outputs\ocr_results.csv
-```
-
-## Accuracy
-
-If `labels.txt` is in the image folder, the run ends with two scores (case-insensitive):
-
-```text
-exact match: 85/100 (85.0%)
-char accuracy: 97.5% (21 edits / 838 chars)
-```
-
-- `exact match` — images whose text equals the label.
-- `char accuracy` — `1 - edit distance / label characters`. The project requires at least 50%.
-
-Without `labels.txt` the accuracy step is skipped.
-
-## Output
-
-`outputs/ocr_results.csv` has four columns:
-
-- `id` — sequential number
-- `filename` — image name
-- `text` — recognized text
-- `processing_ms` — time for that image, in milliseconds
-
-## How it works
-
-```text
-images → loader process → work queue → N worker processes
-       → result queue → parent process → CSV
-```
-
-- One loader process loads the images and puts them into a shared queue.
-- N worker processes take one image at a time.
-- Each worker cleans the image and runs Tesseract.
-- The parent process writes the CSV and assigns sequential IDs.
-- Workers stop when they receive a `None` sentinel.
-
-## Tests
-
-```powershell
-python -m unittest discover tests
-```
-
-## Benchmark
-
-```powershell
-python scripts/benchmark.py
-```
-
-Results are written to `benchmarks/`.
-
-## Model
-
-The bundled English model is:
-
-```text
-models/tessdata/eng.traineddata
-```
-
-If it exists, it is used automatically.
-If it is missing, Tesseract uses its installed language data.
-
-## Notes
-
-- The program uses processes, not threads.
-- `processing_ms` is per image, not the total run time.
+It reads `config.txt` (`image_dir`, `n_workers`) and writes `outputs/ocr_results.csv`.

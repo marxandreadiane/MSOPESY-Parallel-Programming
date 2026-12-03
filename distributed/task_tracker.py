@@ -10,11 +10,11 @@ from pathlib import Path
 
 class TaskTracker:
     # Every image gets a task id: its position in the list (0, 1, 2, ...)
-    def __init__(self, images: list[Path], lease_s: float) -> None:
+    def __init__(self, images: list[Path], timeout_s: float) -> None:
         self._images = list(images)
-        self._lease_s = lease_s
+        self._timeout_s = timeout_s
         self._pending: deque[int] = deque(range(len(self._images)))
-        # task id -> (worker that has it, time when its lease runs out)
+        # task id -> (worker that has it, time when it times out)
         self._in_progress: dict[int, tuple[str, float]] = {}
         self._done: set[int] = set()
         
@@ -34,7 +34,7 @@ class TaskTracker:
                 return None
 
             task_id = self._pending.popleft()
-            self._in_progress[task_id] = (worker_id, time.monotonic() + self._lease_s)
+            self._in_progress[task_id] = (worker_id, time.monotonic() + self._timeout_s)
 
             # Start the clock on the very first image handed out
             if self.started_at is None:

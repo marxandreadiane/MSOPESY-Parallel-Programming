@@ -14,8 +14,8 @@ from .config import MasterConfig
 from .protocol import QUEUE_OBJECT_ID, STATUS_STOP, STATUS_TASK, STATUS_WAIT
 from .task_tracker import TaskTracker
 
-LEASE_SECONDS = 10.0
-SHUTDOWN_GRACE_S = 10.0
+TIMEOUT_SECONDS = 3.0
+SHUTDOWN_GRACE_S = 3.0
 
 @Pyro5.server.expose
 class ImageQueue:
@@ -73,7 +73,7 @@ class ImageQueue:
 
 
 def run_master(
-    config: MasterConfig, output_path: str | Path, lease_s: float = LEASE_SECONDS
+    config: MasterConfig, output_path: str | Path, timeout_s: float = TIMEOUT_SECONDS
 ) -> float:
     # Find all images in the folder
     images = list_images(config.image_dir)
@@ -81,7 +81,7 @@ def run_master(
         raise ValueError(f"No images found in {config.image_dir}")
 
     # One tracker for all images
-    tracker = TaskTracker(images, lease_s)
+    tracker = TaskTracker(images, timeout_s)
 
     # "with" closes the CSV file when it is done writing
     with ResultWriter(output_path) as writer:

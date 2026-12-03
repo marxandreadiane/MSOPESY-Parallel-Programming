@@ -17,7 +17,7 @@ from ocr_pipeline.preprocess import load_image_bytes, preprocess_image
 from .config import WorkerConfig
 from .protocol import STATUS_STOP, STATUS_WAIT, make_queue_uri, to_bytes
 
-RETRY_WAIT_S = 0.5
+RETRY_WAIT_S = 0.3
 
 
 def worker_process(master_host: str, master_port: int, worker_name: str) -> None:
