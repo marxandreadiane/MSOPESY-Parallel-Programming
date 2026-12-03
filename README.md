@@ -1,3 +1,7 @@
+# things to add / not sure about
+- duration ng timeout, waiting, grace period
+- benchmarking for more than 2 nodes
+
 # Distributed OCR Pipeline
 
 **Authors: Aguarin, T. A. & Cabato, M. D.**
