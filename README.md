@@ -1,7 +1,3 @@
-# things to add / not sure about
-- duration ng timeout, waiting, grace period
-- benchmarking for more than 2 nodes
-
 # Distributed OCR Pipeline
 
 **Authors: Aguarin, T. A. & Cabato, M. D.**
@@ -174,10 +170,93 @@ scp <master>:/root/ocr-pyro/outputs/ocr_results.csv outputs\ocr_results_cluster.
 | `text` | recognized text |
 | `processing_ms` | time on the worker node for that image (decode + preprocess + OCR), in milliseconds |
 
+## Testing Runs (for average seconds over 5 runs)
+
+#### One Worker Node
+
+Run this under the Master Node:
+```
+cd ~/ocr-pyro && mkdir -p logs
+for i in 1 2 3 4 5 6; do
+  echo "=== n=1 run $i ==="
+  .venv/bin/python -u master.py | tee logs/n1_run$i.log
+  cp outputs/ocr_results.csv outputs/n1_run$i.csv
+  sleep 3
+done
+```
+
+Then run this in one of the worker nodes:
+```
+cd ~/ocr-pyro && while true; 
+do .venv/bin/python worker.py; sleep 1; 
+done
+``` 
+
+After all runs have been finished in the master node, do Ctrl + C to stop the loop in the worker node. For each run, the master node would print this after all images had been printed. 
+
+![alt text](image.png)
+
+#### Two Worker Nodes
+
+Run this under the Master Node:
+```
+for i in 1 2 3 4 5 6; do
+  echo "=== n=2 run $i ==="
+  .venv/bin/python -u master.py | tee logs/n2_run$i.log
+  cp outputs/ocr_results.csv outputs/n2_run$i.csv
+  sleep 3
+done
+
+```
+Then run the same command from the One Worker Node in both servers that represent the worker nodes. 
+
+```
+cd ~/ocr-pyro && while true; 
+do .venv/bin/python worker.py; sleep 1; 
+done
+```
+
+When master node finishes, enter Ctrl + C in both worker nodes to end the loop.
+
+![alt text](image-1.png)
+
+
+#### Two Worker Nodes with Fault Tolerance
+
+Run this for Master Node:
+```
+cd ~/ocr-pyro && .venv/bin/python master.py
+```
+
+Run this for Worker 2
+```
+cd ~/ocr-pyro && .venv/bin/python worker.py
+```
+
+Run this for Worker 1 a few sseconds after Worker 2 (to be killed)
+```
+cd ~/ocr-pyro && .venv/bin/python worker.py & sleep 2; 
+pkill -9 -f "python worker.py"
+```
+
+This should check whether if Worker 2 would get those images that failed to be loaded in the OCR when the first server (worker) got killed. 
+
+**Master Node output**
+![alt text](image-3.png)
+
+**Worker 1 Killed**
+![alt text](image-4.png)
+
+**Worker 2 Continued**
+![alt text](image-5.png)
+
+Note how images 76 and 77 are done (reassigned) in server 2 since it got "cut off" from server 1 after it got killed. 
+
 ## Results
 
 | Run | Rows | Duplicates | Char accuracy |
 | --- | --- | --- | --- |
+|Cluster, 1 worker node x 2 processes | 100 | 0 | 96.8% |
 | Cluster, 2 worker nodes × 2 processes | 100 | 0 | 96.8% |
 | Cluster, server2 stopped mid-run (2 images reassigned) | 100 | 0 | 96.8% |
 
@@ -196,7 +275,14 @@ Speedup and efficiency with 1 and 2 worker nodes, same `n_workers` on every node
 - speedup `S = T1 / Tn`
 - efficiency `E = S / n`
 
-*Benchmark results are not recorded yet.*
+Results for each run for both conditions where 
+- T1 = 1 worker nodes
+- T2 = 2 worker nodes
+
+![alt text](image-2.png)
+
+---
+Based on the results, it can be seen how the speedup from 1 worker node to 2 worker nodes is almost double (1.95). This indicates that the system achieves near-linear scalability, meaning that doubling the number of worker nodes nearly doubles the processing speed. The 0.98 efficiency also shows that the workload is distributed effectively, with very little performance loss due to parallelization overhead.
 
 ## Single-machine version (MP1)
 

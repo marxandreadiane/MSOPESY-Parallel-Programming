@@ -1,14 +1,4 @@
-"""Benchmark the distributed pipeline across different number of worker nodes.
-
-speedup S = T1 / Tn 
-efficiency E = S / n
-pick the optimal configuration.
-
-"""
 """Speedup and efficiency for the distributed OCR pipeline.
-
-Usage:
-    python scripts/benchmark_distributed.py 1=5.12,5.08,5.20 2=2.81,2.77,2.90
 
 Each argument is NODES=T,T,... where each T is the number of seconds in the
 master's "all images done in X s" line, one per run.
