@@ -109,10 +109,7 @@ class ImageQueue:
 
         try:
             data = path.read_bytes()
-        except OSError as exc:
-            # A bad file must not crash the worker that asked for it (the error
-            # would be re-raised on its side). Record the image as failed so the
-            # run can still finish with one row per image.
+        except OSError as exc: # for catching bad images
             print(f"[master] cannot read {path.name}: {exc}; recording it as failed")
             self._finish(task_id, path.name, "", 0.0)
             return {"status": STATUS_WAIT}

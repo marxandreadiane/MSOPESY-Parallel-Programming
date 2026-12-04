@@ -2,7 +2,8 @@
 
 **Authors: Aguarin, T. A. & Cabato, M. D.**
 
-CSC611M Machine Project 2. The OCR pipeline from Machine Project 1 extended into a distributed system wherein one **master node** hands out images over the network, and two or more **worker nodes** preprocess them, run Tesseract, and send the text back. The master writes every result to one CSV.
+## CSC611M Machine Project 2. 
+The OCR pipeline from Machine Project 1 extended into a distributed system wherein one **master node** hands out images over the network, and two or more **worker nodes** preprocess them, run Tesseract, and send the text back. The master writes every result to one CSV.
 
 Nodes talk only through [Pyro5](https://pyro5.readthedocs.io/) remote calls rather than shared memory or storage.
 
@@ -20,6 +21,7 @@ Nodes talk only through [Pyro5](https://pyro5.readthedocs.io/) remote calls rath
    │ n_workers    │              │ n_workers    │
    │ processes    │              │ processes    │
    └──────────────┘              └──────────────┘
+       server1                       server2
 ```
 
 1. The master lists the images, marks them all *pending*, and publishes an `ImageQueue` object on its port.
@@ -260,7 +262,7 @@ Note how images 76 and 77 are done (reassigned) in server 2 since it got "cut of
 | Cluster, 2 worker nodes × 2 processes | 100 | 0 | 96.8% |
 | Cluster, server2 stopped mid-run (2 images reassigned) | 100 | 0 | 96.8% |
 
-Accuracy is `1 - edit distance / label characters` against `labels.txt`. The project requires at least 50%.
+Accuracy is `1 - edit distance / label characters` against `labels.txt`. The project requires at least 50% which is successfully achieved.
 
 Check a CSV's accuracy:
 
